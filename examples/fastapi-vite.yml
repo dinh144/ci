@@ -1,0 +1,47 @@
+# FastAPI + Postgres in backend/, Vite in frontend/. Copy to .github/workflows/ci.yml.
+# v0.3.0 is the first release with database-env, python-version, start-command and ready-url.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  backend:
+    permissions:
+      contents: read
+    uses: dinh144/ci/.github/workflows/py-uv.yml@v0.3.0
+    with:
+      working-directory: backend
+      postgres: true
+      database-env: TEST_DATABASE_URL
+      xdist-workers: auto
+
+  frontend:
+    permissions:
+      contents: read
+    uses: dinh144/ci/.github/workflows/pnpm.yml@v0.3.0
+    with:
+      working-directory: frontend
+
+  e2e:
+    needs: frontend
+    permissions:
+      contents: read
+    uses: dinh144/ci/.github/workflows/playwright.yml@v0.3.0
+    with:
+      working-directory: frontend
+      shards: "[1,2]"
+      postgres: true
+      python-version: "3.12"
+      start-command: >-
+        cd ../backend && uv run --locked alembic upgrade head &&
+        exec uv run --locked uvicorn app.main:app --port 8000
+      ready-url: http://127.0.0.1:8000/openapi.json

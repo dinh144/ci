@@ -2,7 +2,7 @@ name: Self-test
 
 on:
   push:
-    branches: [main]
+    branches: [main, k2-callers]
   pull_request:
 
 concurrency:
@@ -28,3 +28,32 @@ jobs:
           persist-credentials: false
       - run: shellcheck bootstrap.sh
       - run: bash bootstrap.sh --self-test
+
+  # The reusable workflows, called the way a project calls them, on the apps in fixtures/.
+  python:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/py-uv.yml # zizmor: ignore[self-repository]
+    with:
+      working-directory: fixtures/api
+      postgres: true
+      database-env: FIXTURE_DATABASE_URL
+
+  web:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pnpm.yml # zizmor: ignore[self-repository]
+    with:
+      working-directory: fixtures/web
+
+  e2e:
+    needs: web
+    permissions:
+      contents: read
+    uses: ./.github/workflows/playwright.yml # zizmor: ignore[self-repository]
+    with:
+      working-directory: fixtures/web
+      postgres: true
+      python-version: "3.12"
+      start-command: cd ../api && DATABASE_URL="$TEST_DATABASE_URL" exec uv run --locked uvicorn app:app --port 8000
+      ready-url: http://127.0.0.1:8000/api/hello
