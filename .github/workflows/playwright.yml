@@ -1,6 +1,7 @@
 name: Playwright
 
 # Call after pnpm.yml (needs: it). The Playwright config's webServer serves the downloaded dist.
+# A backend goes in start-command, with postgres and python-version if it needs them.
 on:
   workflow_call:
     inputs:
@@ -32,6 +33,30 @@ on:
         description: Name of the dist artifact to download
         type: string
         default: web-dist
+      postgres:
+        description: Start Postgres in each shard and set DATABASE_URL and the database-env variable
+        type: boolean
+        default: false
+      postgres-image:
+        description: Postgres image
+        type: string
+        default: "postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
+      database-env:
+        description: Name of the test database URL variable (with postgres)
+        type: string
+        default: TEST_DATABASE_URL
+      python-version:
+        description: Python version; set it to install uv (empty = no Python)
+        type: string
+        default: ""
+      start-command:
+        description: Bash command run in the background from working-directory before the tests, for example a backend
+        type: string
+        default: ""
+      ready-url:
+        description: URL that must answer with success before the tests start (with start-command)
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -41,6 +66,20 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    services:
+      postgres:
+        # An empty image starts no service.
+        image: ${{ inputs.postgres && inputs.postgres-image || '' }} # zizmor: ignore[unpinned-images] default is digest-pinned
+        env:
+          POSTGRES_DB: app
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: ci-placeholder
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app -d app"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
     strategy:
       fail-fast: false
       matrix:
@@ -63,12 +102,37 @@ jobs:
         with:
           name: ${{ inputs.artifact-name }}
           path: ${{ inputs.working-directory }}/${{ inputs.dist-dir }}
+      - if: inputs.python-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: ${{ inputs.python-version }}
+      - if: inputs.postgres
+        run: |
+          [[ $NAME =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "::error::database-env is not a variable name"; exit 1; }
+          url=postgresql+psycopg://app:ci-placeholder@127.0.0.1:5432/app
+          printf 'DATABASE_URL=%s\n%s=%s\n' "$url" "$NAME" "$url" >>"$GITHUB_ENV"
+        env:
+          NAME: ${{ inputs.database-env }}
       - run: npm exec --yes --package="$PNPM" -- pnpm exec playwright install --with-deps chromium --only-shell
+      - name: Start the app
+        if: inputs.start-command != ''
+        run: |
+          nohup bash -eo pipefail -c "$START" >"$RUNNER_TEMP/app.log" 2>&1 &
+          if [ -n "$READY_URL" ]; then
+            curl -fsS -o /dev/null --max-time 5 --retry 150 --retry-delay 2 --retry-all-errors "$READY_URL"
+          fi
+        env:
+          START: ${{ inputs.start-command }}
+          READY_URL: ${{ inputs.ready-url }}
       - run: npm exec --yes --package="$PNPM" -- pnpm exec playwright test --reporter=blob,dot --shard="$SHARD/$TOTAL" ${GREP:+"--grep=$GREP"}
         env:
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ strategy.job-total }}
           GREP: ${{ inputs.grep }}
+      - name: App log
+        if: failure() && inputs.start-command != ''
+        run: cat "$RUNNER_TEMP/app.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         with:

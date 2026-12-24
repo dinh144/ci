@@ -25,9 +25,13 @@ on:
         type: string
         default: "0"
       postgres:
-        description: Start Postgres and set DATABASE_URL and TEST_DATABASE_URL
+        description: Start Postgres and set DATABASE_URL and the database-env variable
         type: boolean
         default: false
+      database-env:
+        description: Name of the test database URL variable (with postgres)
+        type: string
+        default: TEST_DATABASE_URL
       postgres-image:
         description: Postgres image
         type: string
@@ -89,8 +93,11 @@ jobs:
           python-version: ${{ inputs.python-version }}
       - if: inputs.postgres
         run: |
+          [[ $NAME =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "::error::database-env is not a variable name"; exit 1; }
           url=postgresql+psycopg://app:ci-placeholder@127.0.0.1:5432/app
-          printf 'DATABASE_URL=%s\nTEST_DATABASE_URL=%s\n' "$url" "$url" >>"$GITHUB_ENV"
+          printf 'DATABASE_URL=%s\n%s=%s\n' "$url" "$NAME" "$url" >>"$GITHUB_ENV"
+        env:
+          NAME: ${{ inputs.database-env }}
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
       - run: |

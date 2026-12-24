@@ -1,0 +1,19 @@
+# A front end with its own test script and no type check. Copy to .github/workflows/ci.yml.
+# v0.3.0 is the first release with test-script and build-script.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  web:
+    permissions:
+      contents: read
+    uses: dinh144/ci/.github/workflows/pnpm.yml@v0.3.0
+    with:
+      typecheck-script: ""
+      test-script: test

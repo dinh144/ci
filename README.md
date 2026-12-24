@@ -8,12 +8,12 @@ Reusable GitHub Actions workflows and templates for personal projects.
 |---|---|---|
 | `baseline.yml` | actionlint and zizmor on the caller's workflows; dependency review on pull requests (public repositories only) | none |
 | `py-uv.yml` | `ruff check`, `ruff format --check`, `mypy`, `pytest` with uv; optional Postgres, xdist, coverage with diff-cover, Codecov | see [Python](#python) |
-| `pnpm.yml` | frozen install, typecheck script, `vitest run`, `build`; uploads the dist for 1 day | `working-directory` (`.`), `node-version` (`24`), `pnpm-version` (`12.30.1`), `typecheck-script` (`typecheck`, empty skips), `dist-dir` (`dist`), `artifact-name` (`web-dist`) |
-| `playwright.yml` | downloads the dist, runs Chromium headless shell in shards, merges the reports into an HTML artifact and a step summary | `shards` (`"[1]"`), `grep`, `working-directory`, `node-version`, `pnpm-version`, `dist-dir`, `artifact-name` (as for `pnpm.yml`) |
+| `pnpm.yml` | frozen install, typecheck script, tests, build script; uploads the dist for 1 day | `working-directory` (`.`), `node-version` (`24`), `pnpm-version` (`12.30.1`), `typecheck-script` (`typecheck`, empty skips), `test-script` (`vitest` runs `vitest run`; another value is a package.json script; empty skips), `build-script` (`build`; empty skips the build and the dist), `dist-dir` (`dist`), `artifact-name` (`web-dist`) |
+| `playwright.yml` | downloads the dist, runs Chromium headless shell in shards, merges the reports into an HTML artifact and a step summary | `shards` (`"[1]"`), `grep`, `working-directory`, `node-version`, `pnpm-version`, `dist-dir`, `artifact-name` (as for `pnpm.yml`); backend inputs under [Web app with Playwright](#web-app-with-playwright) |
 | `go.yml` | `go vet`, `go test -race -json`, golangci-lint; Go version from `go.mod` | `working-directory` (`.`) |
 | `android.yml` | `testDebugUnitTest lintDebug assembleDebug`; uploads the debug APK for 3 days | `working-directory` (`.`), `java-version` (`21`) |
 
-`self-test.yml` checks this repository itself and is not for calling.
+`self-test.yml` checks this repository itself, calling `py-uv.yml`, `pnpm.yml` and `playwright.yml` on the apps in `fixtures/`; it is not for calling.
 
 ### Python
 
@@ -26,7 +26,8 @@ The project's dev dependencies need `ruff`, `mypy` and `pytest`, plus `pytest-xd
 | `mypy-args` | `.` | paths and options for mypy |
 | `pytest-args` | empty | passed as `PYTEST_ADDOPTS` |
 | `xdist-workers` | `0` | `auto` or a number; uses `--dist loadfile` |
-| `postgres`, `postgres-image` | `false`, Postgres 18.7 | sets `DATABASE_URL` and `TEST_DATABASE_URL` |
+| `postgres`, `postgres-image` | `false`, Postgres 18.7 | sets `DATABASE_URL` and the `database-env` variable |
+| `database-env` | `TEST_DATABASE_URL` | name of the test database URL variable; the conftest template reads `TEST_DATABASE_URL` |
 | `coverage`, `fail-under` | `false`, `0` | `coverage.xml`, `junit.xml` and diff coverage in the step summary; `0` only reports |
 | `codecov` | `false` | needs `coverage`; pass the `CODECOV_TOKEN` secret |
 | `artifact-name` | `py-reports` | |
@@ -50,7 +51,16 @@ jobs:
       shards: "[1,2]"
 ```
 
-The Playwright config's `webServer` must serve the dist. `playwright.yml` starts no database or backend.
+The Playwright config's `webServer` must serve the dist. For a backend, `playwright.yml` also takes:
+
+| Input | Default | Meaning |
+|---|---|---|
+| `postgres`, `postgres-image`, `database-env` | as for `py-uv.yml` | one Postgres per shard |
+| `python-version` | empty | set it to install uv and that Python |
+| `start-command` | empty | Bash command run in the background from `working-directory` |
+| `ready-url` | empty | waited for (about 5 minutes) before the tests; without it the tests start at once |
+
+[`examples/`](examples) has complete callers. The inputs added after v0.2.0 need the next release.
 
 ## Call a workflow
 

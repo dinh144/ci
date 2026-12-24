@@ -19,6 +19,14 @@ on:
         description: package.json script that type-checks (empty = skip)
         type: string
         default: typecheck
+      test-script:
+        description: '"vitest" runs vitest run; another value is a package.json script; empty skips'
+        type: string
+        default: vitest
+      build-script:
+        description: package.json script that builds (empty = skip the build and the dist artifact)
+        type: string
+        default: build
       dist-dir:
         description: Build output, relative to working-directory
         type: string
@@ -55,9 +63,18 @@ jobs:
         env:
           SCRIPT: ${{ inputs.typecheck-script }}
       # The minimal reporter (Vitest 4.1+) prints only failures.
-      - run: npm exec --yes --package="$PNPM" -- pnpm exec vitest run --reporter=minimal --reporter=github-actions
-      - run: npm exec --yes --package="$PNPM" -- pnpm run build
+      - if: inputs.test-script == 'vitest'
+        run: npm exec --yes --package="$PNPM" -- pnpm exec vitest run --reporter=minimal --reporter=github-actions
+      - if: inputs.test-script != '' && inputs.test-script != 'vitest'
+        run: npm exec --yes --package="$PNPM" -- pnpm run "$SCRIPT"
+        env:
+          SCRIPT: ${{ inputs.test-script }}
+      - if: inputs.build-script != ''
+        run: npm exec --yes --package="$PNPM" -- pnpm run "$SCRIPT"
+        env:
+          SCRIPT: ${{ inputs.build-script }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.build-script != ''
         with:
           name: ${{ inputs.artifact-name }}
           path: ${{ inputs.working-directory }}/${{ inputs.dist-dir }}
