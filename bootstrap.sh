@@ -9,7 +9,7 @@ usage() {
 die() { echo "error: $*" >&2; exit 1; }
 
 kit=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-ref=v0.1.0
+ref=v0.2.0
 dry=0
 
 self_test() {
@@ -26,10 +26,17 @@ self_test() {
   for f in .github/workflows/ci.yml .github/dependabot.yml .github/zizmor.yml AGENTS.md; do
     [ -s "$tmp/all/$f" ] || die "missing $f"
   done
-  for f in baseline go android; do
+  for f in baseline py-uv pnpm go android; do
     grep -q "dinh144/ci/.github/workflows/$f.yml@$ref" "$tmp/all/.github/workflows/ci.yml" || die "caller lacks $f"
   done
   [ "$(grep -c package-ecosystem "$tmp/all/.github/dependabot.yml")" = 5 ] || die "expected 5 ecosystems"
+
+  ! grep -q playwright.yml "$tmp/all/.github/workflows/ci.yml" || die "e2e job without a Playwright config"
+  mkdir "$tmp/e2e"
+  touch "$tmp/e2e/playwright.config.ts"
+  bash "$kit/bootstrap.sh" "$tmp/e2e" pnpm >/dev/null
+  grep -q "dinh144/ci/.github/workflows/playwright.yml@$ref" "$tmp/e2e/.github/workflows/ci.yml" || die "caller lacks playwright"
+  grep -q "needs: web" "$tmp/e2e/.github/workflows/ci.yml" || die "e2e job does not wait for the build"
 
   before=$(cd "$tmp/all" && find . -type f -exec cksum {} + | sort)
   bash "$kit/bootstrap.sh" "$tmp/all" py pnpm go android >/dev/null
@@ -77,10 +84,23 @@ permissions: {}
 
 jobs:
 YAML
-  for s in baseline go android; do
-    [[ $s == baseline || " $stacks " == *" $s "* ]] || continue
-    printf '  %s:\n    permissions:\n      contents: read\n    uses: dinh144/ci/.github/workflows/%s.yml@%s\n' "$s" "$s" "$ref"
+  job baseline baseline
+  if [[ " $stacks " == *" py "* ]]; then job python py-uv; fi
+  if [[ " $stacks " == *" pnpm "* ]]; then
+    job web pnpm
+    if compgen -G "$target/playwright.config.*" >/dev/null; then
+      job e2e playwright
+      echo "    needs: web"
+    fi
+  fi
+  for s in go android; do
+    if [[ " $stacks " == *" $s "* ]]; then job "$s" "$s"; fi
   done
+}
+
+# job NAME WORKFLOW
+job() {
+  printf '  %s:\n    permissions:\n      contents: read\n    uses: dinh144/ci/.github/workflows/%s.yml@%s\n' "$1" "$2" "$ref"
 }
 
 # Keeps the github-actions block plus one block per requested stack.
@@ -134,7 +154,3 @@ if [ -e "$target/AGENTS.md" ] && ! grep -q '^## Tests and CI$' "$target/AGENTS.m
 else
   put AGENTS.md <"$kit/templates/AGENTS.md"
 fi
-
-for s in py pnpm; do
-  [[ " $stacks " != *" $s "* ]] || echo "note: no reusable workflow for $s yet; only baseline runs for it"
-done
