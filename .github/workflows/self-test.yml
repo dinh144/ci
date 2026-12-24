@@ -2,7 +2,7 @@ name: Self-test
 
 on:
   push:
-    branches: [main, k2-callers]
+    branches: [main]
   pull_request:
 
 concurrency:
