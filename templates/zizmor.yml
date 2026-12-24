@@ -1,0 +1,7 @@
+# The shared CI kit is called by release tag; every other action must be pinned by commit SHA.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "dinh144/ci/*": ref-pin
+        "*": hash-pin
